@@ -16,40 +16,34 @@ hands = mp_hands.Hands(
     min_tracking_confidence=0.7
 )
 
-# Expanded sign language dictionary (30+ signs)
+# ASL Alphabet dictionary (A-Z)
 SIGN_LANGUAGE_DICT = {
-    "HELLO": "👋 Hello",
-    "GOODBYE": "👋 Goodbye",
-    "THANK_YOU": "🙏 Thank You",
-    "YES": "✓ Yes",
-    "NO": "✗ No",
-    "GOOD": "👍 Good",
-    "BAD": "👎 Bad",
-    "LOVE": "❤️ Love",
-    "HELP": "🆘 Help",
-    "PLEASE": "🤲 Please",
-    "SORRY": "😔 Sorry",
-    "OKAY": "👌 Okay",
-    "STOP": "🛑 Stop",
-    "GO": "➡️ Go",
-    "POINT_UP": "☝️ Point Up",
-    "POINT_DOWN": "👇 Point Down",
-    "PEACE": "✌️ Peace",
-    "VICTORY": "🏆 Victory",
-    "FIST": "✊ Fist",
-    "OPEN_HAND": "✋ Open Hand",
-    "THUMBS_UP": "👍 Thumbs Up",
-    "THUMBS_DOWN": "👎 Thumbs Down",
-    "ROCK": "🤘 Rock On",
-    "CALL_ME": "☎️ Call Me",
-    "MONEY": "💰 Money",
-    "COME": "👈 Come",
-    "YOU": "☞ You",
-    "WATER": "💧 Water",
-    "FOOD": "🍽️ Food",
-    "SLEEP": "😴 Sleep",
-    "HAPPY": "😊 Happy",
-    "SAD": "😢 Sad"
+    "A": "A",
+    "B": "B",
+    "C": "C",
+    "D": "D",
+    "E": "E",
+    "F": "F",
+    "G": "G",
+    "H": "H",
+    "I": "I",
+    "J": "J",
+    "K": "K",
+    "L": "L",
+    "M": "M",
+    "N": "N",
+    "O": "O",
+    "P": "P",
+    "Q": "Q",
+    "R": "R",
+    "S": "S",
+    "T": "T",
+    "U": "U",
+    "V": "V",
+    "W": "W",
+    "X": "X",
+    "Y": "Y",
+    "Z": "Z"
 }
 
 DATA_PATH = "gesture_data.npz"
@@ -64,10 +58,10 @@ def normalize_landmarks(landmarks):
 
 def extract_features(landmarks):
     norm = normalize_landmarks(landmarks)
-    lm = np.array(landmarks)
-    d_index_thumb = np.linalg.norm(lm[8] - lm[4])
-    d_index_middle = np.linalg.norm(lm[8] - lm[12])
-    d_pinky_thumb = np.linalg.norm(lm[20] - lm[4])
+    lm_norm = norm.reshape(-1, 2)  # (21, 2) — scale-invariant coordinates
+    d_index_thumb = np.linalg.norm(lm_norm[8] - lm_norm[4])
+    d_index_middle = np.linalg.norm(lm_norm[8] - lm_norm[12])
+    d_pinky_thumb = np.linalg.norm(lm_norm[20] - lm_norm[4])
     return np.concatenate([norm, [d_index_thumb, d_index_middle, d_pinky_thumb]])
 
 class KNNTrainer:
@@ -119,143 +113,10 @@ try:
 except Exception:
     sklearn_model = None
 
-def calculate_distance(point1, point2):
-    """Calculate Euclidean distance between two points"""
-    return np.sqrt((point1[0] - point2[0])**2 + (point1[1] - point2[1])**2)
-
-def calculate_angle(p1, p2, p3):
-    """Calculate angle between three points using vectors"""
-    v1 = np.array([p1[0] - p2[0], p1[1] - p2[1]])
-    v2 = np.array([p3[0] - p2[0], p3[1] - p2[1]])
-    
-    cos_angle = np.dot(v1, v2) / (np.linalg.norm(v1) * np.linalg.norm(v2) + 1e-6)
-    return np.degrees(np.arccos(np.clip(cos_angle, -1, 1)))
-
-def is_finger_extended(landmarks, finger_tip_idx, finger_pip_idx):
-    """Check if a finger is extended"""
-    return calculate_distance(landmarks[finger_tip_idx], landmarks[finger_pip_idx]) > 0.05
-
-def count_extended_fingers(landmarks):
-    """Count how many fingers are extended (0-5)"""
-    extended = 0
-    # Thumb
-    if calculate_distance(landmarks[4], landmarks[3]) > 0.04:
-        extended += 1
-    # Index, Middle, Ring, Pinky
-    for tip, pip in [(8, 6), (12, 10), (16, 14), (20, 18)]:
-        if landmarks[tip][1] < landmarks[pip][1]:  # Tip above PIP joint
-            extended += 1
-    return extended
-
-def get_hand_shape(landmarks):
-    """Analyze hand shape and return characteristics"""
-    wrist = landmarks[0]
-    thumb = landmarks[4]
-    index = landmarks[8]
-    middle = landmarks[12]
-    ring = landmarks[16]
-    pinky = landmarks[20]
-    
-    palm_center = np.array([
-        (landmarks[5][0] + landmarks[9][0] + landmarks[13][0] + landmarks[17][0]) / 4,
-        (landmarks[5][1] + landmarks[9][1] + landmarks[13][1] + landmarks[17][1]) / 4
-    ])
-    
-    extended_count = count_extended_fingers(landmarks)
-    
-    # Calculate key distances
-    thumb_index_dist = calculate_distance(thumb, index)
-    index_middle_dist = calculate_distance(index, middle)
-    thumb_palm_dist = calculate_distance(thumb, palm_center)
-    
-    return {
-        'extended_fingers': extended_count,
-        'thumb_index_dist': thumb_index_dist,
-        'index_middle_dist': index_middle_dist,
-        'thumb_palm_dist': thumb_palm_dist,
-        'index': index,
-        'middle': middle,
-        'thumb': thumb,
-        'palm_center': palm_center
-    }
-
-def detect_sign(landmarks):
-    """Detect hand sign based on advanced landmark analysis"""
-    if not landmarks or len(landmarks) < 21:
-        return None
-    
-    shape = get_hand_shape(landmarks)
-    extended = shape['extended_fingers']
-    thumb_index = shape['thumb_index_dist']
-    index_middle = shape['index_middle_dist']
-    thumb_palm = shape['thumb_palm_dist']
-    
-    wrist = landmarks[0]
-    thumb = landmarks[4]
-    index = landmarks[8]
-    middle = landmarks[12]
-    ring = landmarks[16]
-    pinky = landmarks[20]
-    
-    # All fingers extended and spread - OPEN HAND
-    if extended == 5 and index_middle > 0.08:
-        return "OPEN_HAND"
-    
-    # Only index and middle extended, spread apart - PEACE/VICTORY
-    if extended == 2 and index[0] < middle[0] - 0.05:
-        return "PEACE"
-    
-    # Thumb and index close - OKAY
-    if thumb_index < 0.04 and extended <= 1:
-        return "OKAY"
-    
-    # Only thumb extended, pointing up - POINT_UP
-    if extended == 1 and thumb[1] < index[1]:
-        return "POINT_UP"
-    
-    # Only index extended pointing - YOU/POINT
-    if extended == 1 and index[1] < middle[1]:
-        return "YOU"
-    
-    # Fist - no fingers extended
-    if extended == 0:
-        return "FIST"
-    
-    # Thumbs up - thumb pointing up, other closed
-    if calculate_distance(thumb, landmarks[2]) < 0.1 and extended == 1 and thumb[1] < wrist[1]:
-        return "THUMBS_UP"
-    
-    # Thumbs down
-    if calculate_distance(thumb, landmarks[2]) < 0.1 and extended == 1 and thumb[1] > wrist[1]:
-        return "THUMBS_DOWN"
-    
-    # Rock on - index and pinky extended
-    if is_finger_extended(landmarks, 8, 6) and is_finger_extended(landmarks, 20, 18):
-        if not is_finger_extended(landmarks, 12, 10):
-            return "ROCK"
-    
-    # Call me - thumb and pinky extended
-    if is_finger_extended(landmarks, 4, 3) and is_finger_extended(landmarks, 20, 18):
-        return "CALL_ME"
-    
-    # Hello - open hand with motion indication
-    if extended >= 4:
-        return "HELLO"
-    
-    # Love - thumb and index making heart
-    if thumb_index < 0.08:
-        return "LOVE"
-    
-    # Point down - index pointing down
-    if is_finger_extended(landmarks, 8, 6) and index[1] > landmarks[6][1]:
-        return "POINT_DOWN"
-    
-    return "UNKNOWN"
-
 def main():
     global sklearn_model
     cap = cv2.VideoCapture(0)
-    detected_signs = deque(maxlen=10)  # Increased buffer for better averaging
+    detected_signs = deque(maxlen=4)  # Increased buffer for better averaging
     
     ema_feature = None
     ema_alpha = 0.4
@@ -303,18 +164,16 @@ def main():
                 else:
                     ml_label, ml_conf = trainer.predict(ema_feature, k=7)
 
-                # Heuristic detection fallback
-                heuristic_label = detect_sign(landmarks)
-
-                # Choose label based on ML confidence, else heuristic
-                if ml_label and ml_conf >= 0.65:
+                # Choose label based on ML confidence only (no heuristic fallback)
+                if ml_label and ml_conf >= 0.6:
                     chosen_label = ml_label
                     chosen_conf = ml_conf
                 else:
-                    chosen_label = heuristic_label
+                    chosen_label = None
                     chosen_conf = 0.0
 
-                detected_signs.append(chosen_label)
+                if chosen_label:
+                    detected_signs.append(chosen_label)
 
                 # Voting over recent frames
                 if detected_signs:
@@ -324,9 +183,12 @@ def main():
                     most_common = max(sign_counts, key=sign_counts.get)
                     vote_conf = sign_counts[most_common] / len(detected_signs)
 
-                    if most_common and most_common != "UNKNOWN" and (vote_conf > 0.6 or chosen_conf > 0.6):
+                    if most_common and vote_conf > 0.6:
                         translation = SIGN_LANGUAGE_DICT.get(most_common, most_common)
                         confidence_text = f"Conf: {max(vote_conf, chosen_conf)*100:.0f}%"
+                    else:
+                        translation = "No confident sign detected"
+                        confidence_text = ""
 
         # Display information
         cv2.putText(frame, f"Sign: {translation}", (10, 50),
@@ -345,8 +207,19 @@ def main():
             # Capture current pose and label it
             if 'landmarks' in locals():
                 feat = extract_features(landmarks)
-                print("Captured sample. Enter label (uppercase recommended):")
+                # --- NEW AUTO-FILL LOGIC ---
+                if last_captured_label:
+                    print(f"Captured! Enter label (or press Enter to reuse '{last_captured_label}'):")
+                else:
+                    print("Captured sample. Enter label (uppercase recommended):")
+
                 label = input().strip()
+
+                # If you just press Enter, it uses the last label you typed
+                if not label and last_captured_label:
+                    label = last_captured_label
+                # ---------------------------
+
                 if label:
                     trainer.add_sample(feat, label)
                     last_captured_label = label
